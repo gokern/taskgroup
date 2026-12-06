@@ -15,7 +15,7 @@ func (s signalError) String() string {
 	return s.sig.String()
 }
 
-func (s signalError) Signal() {}
+func (signalError) Signal() {}
 
 func (s signalError) Error() string {
 	return s.sig.String()
