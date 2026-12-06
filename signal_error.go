@@ -11,14 +11,14 @@ type signalError struct {
 	sig os.Signal
 }
 
-func (err signalError) String() string {
-	return err.sig.String()
+func (s signalError) String() string {
+	return s.sig.String()
 }
 
-func (err signalError) Signal() {}
+func (s signalError) Signal() {}
 
-func (err signalError) Error() string {
-	return err.sig.String()
+func (s signalError) Error() string {
+	return s.sig.String()
 }
 
 // IsSignalError reports whether err contains an error returned by SignalTask.
