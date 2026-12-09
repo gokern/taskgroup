@@ -34,7 +34,8 @@ linters:
           allow:
             - $gostd
             - github.com/gokern/taskgroup
-            - github.com/gokern/panics # the module's only dependency
+            - github.com/gokern/panics
+            - github.com/gokern/werr/v2
             - github.com/stretchr/testify
     revive:
       # The revive defaults, with the two naming rules tightened: a receiver is
