@@ -80,8 +80,8 @@ func ExampleTaskGroup_Defer() {
 	// close db
 }
 
-// SignalTask stops the group on shutdown signals. Detect the cause with
-// IsSignalError and SignalFromError.
+// SignalTask stops the group on shutdown signals. Detect a run that ended only
+// because of one with SignalOnly.
 func ExampleSignalTask() {
 	tg := taskgroup.New()
 	tg.Add(taskgroup.SignalTask())
@@ -92,9 +92,10 @@ func ExampleSignalTask() {
 
 	err := tg.Run(ctx)
 
+	sig, only := taskgroup.SignalOnly(err)
+
 	switch {
-	case taskgroup.IsSignalError(err):
-		sig, _ := taskgroup.SignalFromError(err)
+	case only:
 		fmt.Println("stopped by signal:", sig)
 	case err != nil:
 		fmt.Println("failed:", err)

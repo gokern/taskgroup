@@ -34,8 +34,10 @@ func main() {
 	tasks.Add(bootstrap.MetricsServerTask(cfg.Prometheus.Port))
 
 	// A signal is how you asked it to stop, so it is not a failure.
-	if err := tasks.Run(context.Background()); err != nil && !taskgroup.IsSignalError(err) {
-		log.Fatal(err)
+	if err := tasks.Run(context.Background()); err != nil {
+		if _, ok := taskgroup.SignalOnly(err); !ok {
+			log.Fatal(err)
+		}
 	}
 }
 ```
@@ -56,7 +58,7 @@ func GRPCServerTask(name string, srv *grpc.Server, addr string) taskgroup.Task {
 }
 ```
 
-When Ctrl-C or SIGTERM arrives, `SignalTask` returns, the group cancels its run context, and every registered interrupt fires. All tasks exit, and the signal becomes the run's result: it is the first task to return, and the run context is still alive. `IsSignalError` is how you tell that apart from a real failure. Cancel the context instead of using `SignalTask` and a clean stop returns nil, with no sentinel to check.
+When Ctrl-C or SIGTERM arrives, `SignalTask` returns, the group cancels its run context, and every registered interrupt fires. All tasks exit, and the signal becomes the run's result: it is the first task to return, and the run context is still alive. `SignalOnly` is how you tell that apart from a real failure. Cancel the context instead of using `SignalTask` and a clean stop returns nil, with no sentinel to check.
 
 ## API
 
@@ -82,7 +84,7 @@ Runnable examples are in `example_test.go`. Everything else is in the [godoc](ht
 tg.Add(taskgroup.SignalTask(syscall.SIGHUP, syscall.SIGTERM))
 ```
 
-Detect a signal shutdown with `IsSignalError`, extract the signal with `SignalFromError`.
+Decide whether a run ended only because of a signal with `SignalOnly`, which also returns the signal. It is exclusive: a signal joined with another failure, such as a panic recovered after the stop began, is not a clean stop. `IsSignalError` and `SignalFromError` answer presence instead: whether a signal is somewhere in the error.
 
 ## Errors
 
@@ -145,7 +147,7 @@ The task knows which of its own failures are worth hearing about; the group only
 
 Panics never get dropped. They're recovered, wrapped so `panics.Is(err)` reports them, and joined onto the result via `errors.Join`. The wrapper is what makes something a panic here, not how the task ended, so an error that already carries a contained panic survives shutdown and a nested group's panic stays visible in the group that ran it. Panics out of `Interrupt` functions and errors or panics out of `Defer` functions get joined on too. An `InterruptFunc` returns nothing, so a panic is all it can contribute.
 
-Recovery goes through [`github.com/gokern/panics`](https://github.com/gokern/panics), the package's only dependency, so a recovered panic also carries the frames between the panic site and the point where the group contained it. The panic vocabulary lives there: `panics.Is`, `panics.As`, `panics.ErrPanic`.
+Recovery goes through [`github.com/gokern/panics`](https://github.com/gokern/panics), so a recovered panic also carries the frames between the panic site and the point where the group contained it. The panic vocabulary lives there: `panics.Is`, `panics.As`, `panics.ErrPanic`.
 
 ```go
 if err := tg.Run(ctx); err != nil {

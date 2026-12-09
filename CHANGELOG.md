@@ -3,6 +3,20 @@
 Notable changes to `taskgroup`. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- **`taskgroup.SignalOnly(err) (os.Signal, bool)`** reports the signal an error
+  carries when it carries nothing else. It answers exclusivity, where
+  `IsSignalError` and `SignalFromError` answer presence: a run whose result
+  joins the stop signal with a panic recovered after shutdown began is a
+  failure for `SignalOnly` and a clean stop for a presence test. Wrappers do
+  not change the answer, and one dissenting branch of a join does.
+
+  The module now depends on `github.com/gokern/werr/v2` (both modules require
+  only `github.com/gokern/panics`).
+
 ## 1.3.0 — 2026-08-18
 
 Panic recovery moves to [`github.com/gokern/panics`](https://github.com/gokern/panics),
