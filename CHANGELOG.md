@@ -3,19 +3,16 @@
 Notable changes to `taskgroup`. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## 1.4.0 — 2026-12-12
 
 ### Added
 
-- **`taskgroup.SignalOnly(err) (os.Signal, bool)`** reports the signal an error
-  carries when it carries nothing else. It answers exclusivity, where
-  `IsSignalError` and `SignalFromError` answer presence: a run whose result
-  joins the stop signal with a panic recovered after shutdown began is a
-  failure for `SignalOnly` and a clean stop for a presence test. Wrappers do
-  not change the answer, and one dissenting branch of a join does.
-
-  The module now depends on `github.com/gokern/werr/v2` (both modules require
-  only `github.com/gokern/panics`).
+- **`(*TaskGroup).RunWithSignal(ctx) (os.Signal, error)`** runs the group like
+  `Run` and returns the signal that stopped it apart from the failures. `sig`
+  is the signal from `SignalTask`, or nil. `err` carries everything else under
+  the rules of `Run`: nil after a clean stop, non-nil when a signal and a real
+  failure, such as a panic recovered after the stop began, ended the run
+  together. `Run` is unchanged and still leaves the signal in its joined error.
 
 ## 1.3.0 — 2026-08-18
 

@@ -34,10 +34,13 @@ func main() {
 	tasks.Add(bootstrap.MetricsServerTask(cfg.Prometheus.Port))
 
 	// A signal is how you asked it to stop, so it is not a failure.
-	if err := tasks.Run(context.Background()); err != nil {
-		if _, ok := taskgroup.SignalOnly(err); !ok {
-			log.Fatal(err)
-		}
+	sig, err := tasks.RunWithSignal(context.Background())
+	if sig != nil {
+		log.Printf("stopped on %v", sig)
+	}
+
+	if err != nil {
+		log.Fatal(err)
 	}
 }
 ```
@@ -58,7 +61,7 @@ func GRPCServerTask(name string, srv *grpc.Server, addr string) taskgroup.Task {
 }
 ```
 
-When Ctrl-C or SIGTERM arrives, `SignalTask` returns, the group cancels its run context, and every registered interrupt fires. All tasks exit, and the signal becomes the run's result: it is the first task to return, and the run context is still alive. `SignalOnly` is how you tell that apart from a real failure. Cancel the context instead of using `SignalTask` and a clean stop returns nil, with no sentinel to check.
+When Ctrl-C or SIGTERM arrives, `SignalTask` returns, the group cancels its run context, and every registered interrupt fires. All tasks exit, and the signal is what stopped the run. `RunWithSignal` hands it back separately from the failures. Cancel the context instead of using `SignalTask` and a clean stop returns nil, with no sentinel to check.
 
 ## API
 
@@ -72,7 +75,8 @@ Group lifecycle:
 - `taskgroup.New()` — create a group.
 - `tg.Add(task)` / `tg.AddFunc(fn)` — add a task.
 - `tg.Defer(fn)` — cleanup after every task exits, LIFO like Go `defer`.
-- `tg.Run(ctx)` — start the group; returns the first error.
+- `tg.Run(ctx)` — start the group; returns the run's result as a joined error.
+- `tg.RunWithSignal(ctx)` — like `Run`, with the stopping signal returned apart from the failures.
 
 Runnable examples are in `example_test.go`. Everything else is in the [godoc](https://pkg.go.dev/github.com/gokern/taskgroup).
 
@@ -84,7 +88,19 @@ Runnable examples are in `example_test.go`. Everything else is in the [godoc](ht
 tg.Add(taskgroup.SignalTask(syscall.SIGHUP, syscall.SIGTERM))
 ```
 
-Decide whether a run ended only because of a signal with `SignalOnly`, which also returns the signal. It is exclusive: a signal joined with another failure, such as a panic recovered after the stop began, is not a clean stop. `IsSignalError` and `SignalFromError` answer presence instead: whether a signal is somewhere in the error.
+### Telling a signal from a failure
+
+`Run` returns the signal inside its joined error, next to anything else that went wrong, so a caller has to take the error apart to learn whether a signal was the whole story. `RunWithSignal` does that for you:
+
+```go
+sig, err := tg.RunWithSignal(ctx)
+```
+
+- `sig` is the signal that stopped the run, or `nil` when something else did.
+- `err` holds every failure other than that signal, under the rules of `Run`. It is `nil` after a clean stop, so a signal alone is never an error.
+- A signal together with a real failure, such as a panic recovered after the stop began or a `Defer` function that returned an error, gives a non-nil `sig` and a non-nil `err`.
+
+`IsSignalError` and `SignalFromError` answer a different question on any error: whether a signal is somewhere inside it.
 
 ## Errors
 
