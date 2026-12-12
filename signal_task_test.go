@@ -7,6 +7,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/gokern/panics"
 	"github.com/stretchr/testify/require"
 
 	"github.com/gokern/taskgroup"
@@ -87,94 +88,98 @@ func TestSignalFromError(t *testing.T) {
 	})
 }
 
-func TestSignalOnly(t *testing.T) {
+func TestTaskGroup_RunWithSignal(t *testing.T) {
 	t.Parallel()
 
-	t.Run("a signal error", func(t *testing.T) {
+	signalTask := func(tg *taskgroup.TaskGroup) {
+		tg.AddFunc(func(context.Context) error {
+			return taskgroup.NewSignalError(os.Interrupt)
+		})
+	}
+
+	t.Run("a signal alone is not a failure", func(t *testing.T) {
 		t.Parallel()
 
-		sig, ok := taskgroup.SignalOnly(taskgroup.NewSignalError(os.Interrupt))
-		require.True(t, ok)
+		tg := taskgroup.New()
+		signalTask(tg)
+
+		sig, err := tg.RunWithSignal(context.Background())
+		require.NoError(t, err)
 		require.Equal(t, os.Interrupt, sig)
 	})
 
-	t.Run("a wrapped signal error", func(t *testing.T) {
+	t.Run("a signal and a failing deferred function", func(t *testing.T) {
 		t.Parallel()
 
-		sig, ok := taskgroup.SignalOnly(
-			fmt.Errorf("wrapped: %w", taskgroup.NewSignalError(os.Interrupt)),
-		)
-		require.True(t, ok)
+		closeErr := errors.New("close failed")
+
+		tg := taskgroup.New()
+		signalTask(tg)
+		tg.Defer(func(error) error { return closeErr })
+
+		sig, err := tg.RunWithSignal(context.Background())
 		require.Equal(t, os.Interrupt, sig)
+		require.ErrorIs(t, err, closeErr)
+		require.False(t, taskgroup.IsSignalError(err), "the signal is reported once, as sig")
 	})
 
-	t.Run("a join of signal errors", func(t *testing.T) {
-		t.Parallel()
-
-		sig, ok := taskgroup.SignalOnly(errors.Join(
-			taskgroup.NewSignalError(os.Interrupt),
-			taskgroup.NewSignalError(os.Interrupt),
-		))
-		require.True(t, ok)
-		require.Equal(t, os.Interrupt, sig)
-	})
-
-	t.Run("one dissenting branch of a join condemns the whole", func(t *testing.T) {
-		t.Parallel()
-
-		joined := errors.Join(taskgroup.NewSignalError(os.Interrupt), errors.New("task failed"))
-
-		require.True(
-			t,
-			taskgroup.IsSignalError(joined),
-			"presence still holds; that is the difference",
-		)
-
-		sig, ok := taskgroup.SignalOnly(joined)
-		require.False(t, ok)
-		require.Nil(t, sig)
-	})
-
-	t.Run("not a signal error", func(t *testing.T) {
-		t.Parallel()
-
-		sig, ok := taskgroup.SignalOnly(errors.New("not a signal error"))
-		require.False(t, ok)
-		require.Nil(t, sig)
-	})
-
-	t.Run("nil", func(t *testing.T) {
-		t.Parallel()
-
-		sig, ok := taskgroup.SignalOnly(nil)
-		require.False(t, ok)
-		require.Nil(t, sig)
-	})
-
-	t.Run("a panic recovered after the signal stopped the group is a failure", func(t *testing.T) {
+	t.Run("a signal and a panic recovered after the stop", func(t *testing.T) {
 		t.Parallel()
 
 		stopped := make(chan struct{})
 
 		tg := taskgroup.New()
-		tg.AddFunc(func(context.Context) error {
-			return taskgroup.NewSignalError(os.Interrupt)
-		})
+		signalTask(tg)
 		tg.Add(taskgroup.NewTask(func(context.Context) error {
 			<-stopped
 			panic("late panic")
 		}).Interrupt(func(error) { close(stopped) }))
 
+		sig, err := tg.RunWithSignal(context.Background())
+		require.Equal(t, os.Interrupt, sig)
+		require.Error(t, err)
+		require.True(t, panics.Is(err))
+		require.False(t, taskgroup.IsSignalError(err))
+	})
+
+	t.Run("no signal, a task failure", func(t *testing.T) {
+		t.Parallel()
+
+		failure := errors.New("task failed")
+
+		tg := taskgroup.New()
+		tg.AddFunc(func(context.Context) error { return failure })
+
+		sig, err := tg.RunWithSignal(context.Background())
+		require.Nil(t, sig)
+		require.ErrorIs(t, err, failure)
+	})
+
+	t.Run("no signal, a clean stop", func(t *testing.T) {
+		t.Parallel()
+
+		tg := taskgroup.New()
+		tg.Add(taskgroup.SignalTask())
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		sig, err := tg.RunWithSignal(ctx)
+		require.Nil(t, sig)
+		require.NoError(t, err)
+	})
+
+	t.Run("Run still reports the signal in its joined error", func(t *testing.T) {
+		t.Parallel()
+
+		tg := taskgroup.New()
+		signalTask(tg)
+
 		err := tg.Run(context.Background())
 		require.Error(t, err)
-		require.True(
-			t,
-			taskgroup.IsSignalError(err),
-			"the signal that began the stop is still in the result",
-		)
 
-		sig, ok := taskgroup.SignalOnly(err)
-		require.False(t, ok, "the panic is a failure, not a clean stop")
-		require.Nil(t, sig)
+		sig, ok := taskgroup.SignalFromError(err)
+		require.True(t, ok)
+		require.Equal(t, os.Interrupt, sig)
 	})
 }

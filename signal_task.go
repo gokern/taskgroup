@@ -13,10 +13,10 @@ import (
 // When no signals are provided, SignalTask listens for the platform's standard
 // shutdown signals. The slice is copied, so the caller may reuse it.
 //
-// On signal the task returns an opaque error. Detect a run that ended only
-// because of it with SignalOnly, which also returns the signal. On
-// cancellation it returns ctx.Err(), which a canceled Run drops rather than
-// reports.
+// On signal the task returns an opaque error. [TaskGroup.RunWithSignal] hands
+// the signal back separately from the run's failures; [TaskGroup.Run] leaves it
+// in the joined error, where [SignalFromError] finds it. On cancellation it
+// returns ctx.Err(), which a canceled Run drops rather than reports.
 //
 // Signals delivered before the task body runs get the OS default action.
 // Programs that need to catch signals at startup should call signal.Notify

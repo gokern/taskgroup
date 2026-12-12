@@ -3,6 +3,7 @@ package taskgroup
 import (
 	"context"
 	"errors"
+	"os"
 	"slices"
 	"sync"
 
@@ -120,6 +121,48 @@ func (g *TaskGroup) AddFunc(execute ExecuteFunc) {
 // Tasks are started even when ctx is already canceled. Each task is handed a
 // cancelable child of ctx.
 func (g *TaskGroup) Run(ctx context.Context) error {
+	rest, primary := g.execute(ctx)
+
+	return joinResult(primary, rest)
+}
+
+// RunWithSignal runs the group exactly as [TaskGroup.Run] does and reports a
+// stop by [SignalTask] separately from failures.
+//
+// sig is the signal that stopped the run, or nil when the stop had another
+// cause: a task's result or the run context ending.
+//
+// err carries every failure other than that signal, following the rules in
+// [TaskGroup.Run]: it is nil when the run stopped cleanly, and a joined error
+// when something went wrong. A signal that began the stop therefore never makes
+// err non-nil by itself, while a panic recovered after the stop, or a failing
+// Defer function, does. Interrupt and Defer functions still receive the signal
+// as the cause.
+//
+//	sig, err := tasks.RunWithSignal(ctx)
+//	if sig != nil {
+//	    log.Printf("stopped on %v", sig)
+//	}
+//
+//	if err != nil {
+//	    log.Fatal(err)
+//	}
+func (g *TaskGroup) RunWithSignal(ctx context.Context) (os.Signal, error) {
+	rest, primary := g.execute(ctx)
+
+	var sig os.Signal
+
+	if signalErr, ok := primary.(signalError); ok { //nolint:errorlint // SignalTask returns this exact type.
+		sig = signalErr.sig
+		primary = nil
+	}
+
+	return sig, joinResult(primary, rest)
+}
+
+// execute runs the group once. It returns the panics and cleanup failures that
+// Run and RunWithSignal join after the primary result, then the primary result.
+func (g *TaskGroup) execute(ctx context.Context) ([]error, error) {
 	if ctx == nil {
 		panic("taskgroup: nil context")
 	}
@@ -130,9 +173,14 @@ func (g *TaskGroup) Run(ctx context.Context) error {
 
 	deferErrs := runDefers(defers, cause)
 
-	// errors.Join drops the nils and returns nil when every slot is empty, so a
-	// run with nothing to report needs no guard here.
-	return errors.Join(slices.Concat([]error{primary}, panicErrs, deferErrs)...)
+	return slices.Concat(panicErrs, deferErrs), primary
+}
+
+// joinResult joins the primary result and the rest. errors.Join drops the nils
+// and returns nil when every slot is empty, so a run with nothing to report
+// needs no guard.
+func joinResult(primary error, rest []error) error {
+	return errors.Join(slices.Concat([]error{primary}, rest)...)
 }
 
 func (g *TaskGroup) start() ([]Task, []DeferFunc) {
